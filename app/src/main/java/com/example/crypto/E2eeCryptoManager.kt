@@ -1,5 +1,6 @@
 package com.example.crypto
 
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.Cipher
@@ -14,6 +15,9 @@ object E2eeCryptoManager {
     private const val KEY_BITS = 256
     private const val GCM_TAG_BITS = 128
     private const val IV_BYTES = 12
+    const val STREAM_MAGIC = "VSENC2"
+    const val STREAM_CHUNK_SIZE = 1024 * 1024 // 1 MB chunks
+    const val STREAM_HEADER_SIZE = 20
 
     private val secureRandom = SecureRandom()
 
@@ -65,10 +69,14 @@ object E2eeCryptoManager {
     }
 
     fun encryptAesGcm(key: ByteArray, plaintext: ByteArray): ByteArray {
+        return encryptAesGcmRange(key, plaintext, 0, plaintext.size)
+    }
+
+    fun encryptAesGcmRange(key: ByteArray, buffer: ByteArray, offset: Int, length: Int): ByteArray {
         val iv = generateRandomBytes(IV_BYTES)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, iv))
-        val ciphertextWithTag = cipher.doFinal(plaintext)
+        val ciphertextWithTag = cipher.doFinal(buffer, offset, length)
         return ByteArray(IV_BYTES + ciphertextWithTag.size).apply {
             System.arraycopy(iv, 0, this, 0, IV_BYTES)
             System.arraycopy(ciphertextWithTag, 0, this, IV_BYTES, ciphertextWithTag.size)
@@ -76,12 +84,26 @@ object E2eeCryptoManager {
     }
 
     fun decryptAesGcm(key: ByteArray, ivAndCiphertextWithTag: ByteArray): ByteArray {
-        require(ivAndCiphertextWithTag.size > IV_BYTES + 16) { "Invalid encrypted payload" }
+        require(ivAndCiphertextWithTag.size >= IV_BYTES + 16) { "Invalid encrypted payload" }
         val iv = ivAndCiphertextWithTag.copyOfRange(0, IV_BYTES)
         val body = ivAndCiphertextWithTag.copyOfRange(IV_BYTES, ivAndCiphertextWithTag.size)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(GCM_TAG_BITS, iv))
         return cipher.doFinal(body)
+    }
+
+    fun buildStreamHeader(plainSizeBytes: Long, chunkSize: Int = STREAM_CHUNK_SIZE): ByteArray {
+        val buf = ByteBuffer.allocate(STREAM_HEADER_SIZE)
+        buf.put(STREAM_MAGIC.toByteArray(Charsets.US_ASCII))
+        buf.putShort(1) // Version 1
+        buf.putLong(plainSizeBytes)
+        buf.putInt(chunkSize)
+        return buf.array()
+    }
+
+    fun computeChunkedStreamLength(plainSizeBytes: Long, chunkSize: Int = STREAM_CHUNK_SIZE): Long {
+        val chunkCount = if (plainSizeBytes <= 0L) 1L else (plainSizeBytes + chunkSize - 1L) / chunkSize
+        return STREAM_HEADER_SIZE.toLong() + plainSizeBytes + chunkCount * 28L
     }
 
     fun keyFingerprint(key: ByteArray): String {

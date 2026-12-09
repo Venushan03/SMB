@@ -77,11 +77,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            val pin = settingsRepo.ensurePinInitialized()
-            val current = settingsRepo.settingsFlow.first()
-            val activeFolder = current.sharedFolders.firstOrNull { it.id == current.activeFolderId }
-                ?: current.sharedFolders.firstOrNull()
-            val ip = NetworkUtils.getLocalIpAddress(appContext)
+            val (pin, current, activeFolder, ip, fingerprint) = withContext(Dispatchers.IO) {
+                val ensuredPin = settingsRepo.ensurePinInitialized()
+                val loaded = settingsRepo.settingsFlow.first()
+                val folder = loaded.sharedFolders.firstOrNull { it.id == loaded.activeFolderId }
+                    ?: loaded.sharedFolders.firstOrNull()
+                val localIp = NetworkUtils.getLocalIpAddress(appContext)
+                val fp = ServerRuntimeHub.computePinFingerprint(ensuredPin)
+                Tuple5(ensuredPin, loaded, folder, localIp, fp)
+            }
             ServerRuntimeHub.updateStatus { status ->
                 if (status.isRunning) {
                     status
@@ -92,7 +96,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         pin = pin,
                         activeFolderName = activeFolder?.displayName ?: "",
                         e2eeEnabled = current.e2eeEnabled,
-                        keyFingerprint = ServerRuntimeHub.computePinFingerprint(pin)
+                        keyFingerprint = fingerprint
                     )
                 }
             }
@@ -102,6 +106,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         smbDiscovery.startMdnsDiscovery()
     }
+
+    private data class Tuple5<A, B, C, D, E>(val a: A, val b: B, val c: C, val d: D, val e: E)
 
     override fun onCleared() {
         smbDiscovery.stopMdnsDiscovery()
@@ -606,17 +612,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             val profile = _smbUiState.value.activeProfile ?: return@launch
             _smbUiState.update { it.copy(transferProgressText = "Syncing ${item.name} to ${active.displayName}...") }
-            var copiedBytes = 0L
-            val ok = withContext(Dispatchers.IO) {
-                storage.writeFileStream(active.uriString, "", item.name) { out ->
-                    val r = kotlinx.coroutines.runBlocking {
-                        smbClient.downloadFile(item.fullPath, out)
-                    }
-                    copiedBytes = r.getOrThrow()
+            val handle = withContext(Dispatchers.IO) {
+                storage.openOutputWriteHandle(active.uriString, "", item.name)
+            }
+            if (handle == null) {
+                _smbUiState.update { it.copy(transferProgressText = null) }
+                postMessage("Could not create ${item.name} in ${active.displayName}")
+                return@launch
+            }
+            val result = withContext(Dispatchers.IO) {
+                handle.outputStream.use { out ->
+                    smbClient.downloadFile(item.fullPath, out)
                 }
             }
             _smbUiState.update { it.copy(transferProgressText = null) }
-            if (ok) {
+            if (result.isSuccess) {
+                val copiedBytes = result.getOrDefault(item.sizeBytes)
                 ServerRuntimeHub.addTransferLog(
                     TransferLogEntry(
                         id = UUID.randomUUID().toString(),
@@ -632,7 +643,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 refreshLocalBrowser(_localBrowserPath.value)
                 postMessage("Synced ${item.name} into ${active.displayName}")
             } else {
-                postMessage("Failed to sync ${item.name}")
+                withContext(Dispatchers.IO) { handle.documentFile.delete() }
+                postMessage("Failed to sync ${item.name}: ${result.exceptionOrNull()?.message}")
             }
         }
     }

@@ -58,4 +58,25 @@ class E2eeCryptoTest {
         encrypted[encrypted.lastIndex] = (encrypted.last().toInt() xor 0xFF).toByte()
         E2eeCryptoManager.decryptAesGcm(key, encrypted)
     }
+
+    @Test
+    fun chunkedStreamHeaderAndLengthCalculationAreExact() {
+        val key = E2eeCryptoManager.deriveAesKey("7391", "salt".toByteArray())
+        val chunkSize = 100
+        val plain = ByteArray(250) { (it % 251).toByte() }
+        val header = E2eeCryptoManager.buildStreamHeader(plain.size.toLong(), chunkSize)
+        assertEquals(E2eeCryptoManager.STREAM_HEADER_SIZE, header.size)
+        assertEquals("VSENC2", String(header, 0, 6, Charsets.US_ASCII))
+
+        val c0 = E2eeCryptoManager.encryptAesGcmRange(key, plain, 0, 100)
+        val c1 = E2eeCryptoManager.encryptAesGcmRange(key, plain, 100, 100)
+        val c2 = E2eeCryptoManager.encryptAesGcmRange(key, plain, 200, 50)
+        val totalSent = header.size + c0.size + c1.size + c2.size
+        assertEquals(E2eeCryptoManager.computeChunkedStreamLength(plain.size.toLong(), chunkSize), totalSent.toLong())
+
+        val decoded = E2eeCryptoManager.decryptAesGcm(key, c0) +
+            E2eeCryptoManager.decryptAesGcm(key, c1) +
+            E2eeCryptoManager.decryptAesGcm(key, c2)
+        assertArrayEquals(plain, decoded)
+    }
 }

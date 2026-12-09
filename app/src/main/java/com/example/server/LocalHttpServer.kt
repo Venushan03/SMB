@@ -1,6 +1,7 @@
 package com.example.server
 
 import android.content.Context
+import androidx.documentfile.provider.DocumentFile
 import com.example.crypto.E2eeCryptoManager
 import com.example.model.TransferDirection
 import com.example.model.TransferLogEntry
@@ -16,6 +17,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
@@ -23,6 +25,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
+import java.net.URLEncoder
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -44,6 +47,18 @@ class LocalHttpServer(
         val createdAt: Long
     )
 
+    class PendingUpload(
+        val uploadId: String,
+        val fileName: String,
+        val documentFile: DocumentFile,
+        val outputStream: BufferedOutputStream,
+        val encrypted: Boolean,
+        val sessionToken: String,
+        val clientIp: String,
+        val createdAt: Long = System.currentTimeMillis(),
+        @Volatile var bytesWritten: Long = 0L
+    )
+
     private var scope: CoroutineScope? = null
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
@@ -56,6 +71,7 @@ class LocalHttpServer(
 
     private val pendingNonces = ConcurrentHashMap<String, ChallengeNonce>()
     private val activeSessions = ConcurrentHashMap<String, Session>()
+    private val activeUploads = ConcurrentHashMap<String, PendingUpload>()
 
     private val webUiBytes: ByteArray by lazy {
         context.assets.open("web_ui.html").use { it.readBytes() }
@@ -77,6 +93,7 @@ class LocalHttpServer(
             saltBytes = E2eeCryptoManager.generateRandomBytes(16)
             activeSessions.clear()
             pendingNonces.clear()
+            abortAllUploads()
             onSessionCountChanged(0)
         }
     }
@@ -85,7 +102,7 @@ class LocalHttpServer(
         stop()
         val serverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope = serverScope
-        val socket = ServerSocket(port, 50, InetAddress.getByName("0.0.0.0"))
+        val socket = ServerSocket(port, 64, InetAddress.getByName("0.0.0.0"))
         serverSocket = socket
 
         acceptJob = serverScope.launch {
@@ -93,7 +110,7 @@ class LocalHttpServer(
                 try {
                     val client = socket.accept()
                     launch { handleClient(client) }
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                     if (socket.isClosed) break
                 }
             }
@@ -103,7 +120,7 @@ class LocalHttpServer(
     fun stop() {
         try {
             serverSocket?.close()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
         serverSocket = null
         acceptJob?.cancel()
@@ -112,22 +129,36 @@ class LocalHttpServer(
         scope = null
         activeSessions.clear()
         pendingNonces.clear()
+        abortAllUploads()
         onSessionCountChanged(0)
     }
 
     private fun handleClient(socket: Socket) {
-        socket.use { sock ->
-            sock.soTimeout = 30_000
-            val input = BufferedInputStream(sock.getInputStream(), 64 * 1024)
-            val output = sock.getOutputStream()
-            val clientIp = sock.inetAddress?.hostAddress ?: "unknown"
+        try {
+            socket.use { sock ->
+                sock.soTimeout = 180_000
+                sock.tcpNoDelay = true
+                val input = BufferedInputStream(sock.getInputStream(), 64 * 1024)
+                val output = BufferedOutputStream(sock.getOutputStream(), 64 * 1024)
+                val clientIp = sock.inetAddress?.hostAddress ?: "unknown"
 
-            val req = readHttpRequest(input) ?: return
-            try {
-                routeRequest(req, clientIp, output)
-            } catch (e: Exception) {
-                sendJson(output, 500, JSONObject().put("error", e.message ?: "Server error"))
+                val req = readHttpRequest(input) ?: return
+                var responseStarted = false
+                try {
+                    routeRequest(req, clientIp, output) { responseStarted = true }
+                } catch (t: Throwable) {
+                    if (!responseStarted) {
+                        runCatching {
+                            sendJson(
+                                output,
+                                500,
+                                JSONObject().put("error", t.message ?: "Transfer error")
+                            )
+                        }
+                    }
+                }
             }
+        } catch (_: Throwable) {
         }
     }
 
@@ -180,9 +211,13 @@ class LocalHttpServer(
             }
         }
 
-        val contentLength = headers["content-length"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-        val body = if (contentLength > 0) {
-            readExactBytes(input, contentLength)
+        val contentLength = headers["content-length"]?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+        if (contentLength > 16L * 1024L * 1024L) {
+            // Reject single unchunked bodies > 16MB; chunked upload API handles arbitrary sizes
+            return HttpRequest(method, path, query, headers, ByteArray(0))
+        }
+        val body = if (contentLength > 0L) {
+            readExactBytes(input, contentLength.toInt())
         } else {
             ByteArray(0)
         }
@@ -214,19 +249,27 @@ class LocalHttpServer(
         return map
     }
 
-    private fun routeRequest(req: HttpRequest, clientIp: String, out: OutputStream) {
+    private fun routeRequest(
+        req: HttpRequest,
+        clientIp: String,
+        out: OutputStream,
+        markResponseStarted: () -> Unit
+    ) {
         if (req.method == "OPTIONS") {
+            markResponseStarted()
             sendEmpty(out, 204)
             return
         }
 
         if (req.method == "GET" && (req.path == "/" || req.path == "/index.html")) {
+            markResponseStarted()
             sendBytes(out, 200, "text/html; charset=utf-8", webUiBytes)
             return
         }
 
         if (req.method == "GET" && req.path == "/api/info") {
             pruneOldNonces()
+            pruneStaleUploads()
             val nonceHex = E2eeCryptoManager.generateHexToken(16)
             pendingNonces[nonceHex] = ChallengeNonce(nonceHex, System.currentTimeMillis())
             val info = JSONObject().apply {
@@ -235,9 +278,11 @@ class LocalHttpServer(
                 put("activeFolderName", activeFolderName)
                 put("hasFolder", activeFolderUri != null)
                 put("e2eeEnabled", e2eeEnabled)
+                put("chunkSize", E2eeCryptoManager.STREAM_CHUNK_SIZE)
                 put("salt", E2eeCryptoManager.toHex(saltBytes))
                 put("nonce", nonceHex)
             }
+            markResponseStarted()
             sendJson(out, 200, info)
             return
         }
@@ -248,6 +293,7 @@ class LocalHttpServer(
             val proofHex = json.optString("proof", "")
             val challenge = pendingNonces.remove(nonceHex)
             if (challenge == null || System.currentTimeMillis() - challenge.createdAt > 120_000L) {
+                markResponseStarted()
                 sendJson(out, 401, JSONObject().put("error", "Expired challenge"))
                 return
             }
@@ -258,6 +304,7 @@ class LocalHttpServer(
                 clientProofHex = proofHex
             )
             if (derivedKey == null) {
+                markResponseStarted()
                 sendJson(out, 401, JSONObject().put("error", "Invalid PIN"))
                 return
             }
@@ -268,6 +315,7 @@ class LocalHttpServer(
                 put("token", token)
                 put("fingerprint", E2eeCryptoManager.keyFingerprint(derivedKey))
             }
+            markResponseStarted()
             sendJson(out, 200, resp)
             return
         }
@@ -278,18 +326,21 @@ class LocalHttpServer(
                 activeSessions.remove(token)
                 onSessionCountChanged(activeSessions.size)
             }
+            markResponseStarted()
             sendJson(out, 200, JSONObject().put("ok", true))
             return
         }
 
         val session = authenticate(req)
         if (session == null) {
+            markResponseStarted()
             sendJson(out, 401, JSONObject().put("error", "Unauthorized"))
             return
         }
 
         val rootUri = activeFolderUri
         if (rootUri == null) {
+            markResponseStarted()
             sendJson(out, 400, JSONObject().put("error", "No shared folder selected on host device"))
             return
         }
@@ -311,6 +362,7 @@ class LocalHttpServer(
                         }
                     )
                 }
+                markResponseStarted()
                 sendJson(out, 200, JSONObject().put("items", arr))
             }
 
@@ -319,6 +371,7 @@ class LocalHttpServer(
                 val parentPath = json.optString("path", "")
                 val name = json.optString("name", "")
                 val created = storage.createDirectory(rootUri, parentPath, name)
+                markResponseStarted()
                 if (created) {
                     sendJson(out, 200, JSONObject().put("ok", true))
                 } else {
@@ -329,6 +382,7 @@ class LocalHttpServer(
             req.method == "DELETE" && req.path == "/api/files" -> {
                 val relPath = req.query["path"] ?: ""
                 val deleted = storage.deleteItem(rootUri, relPath)
+                markResponseStarted()
                 if (deleted) {
                     sendJson(out, 200, JSONObject().put("ok", true))
                 } else {
@@ -337,62 +391,125 @@ class LocalHttpServer(
             }
 
             req.method == "GET" && req.path == "/api/download" -> {
-                val relPath = req.query["path"] ?: ""
-                val doc = storage.resolveDocument(rootUri, relPath)
-                if (doc == null || doc.isDirectory) {
-                    sendJson(out, 404, JSONObject().put("error", "File not found"))
+                handleStreamingDownload(req, rootUri, session, clientIp, out, markResponseStarted)
+            }
+
+            req.method == "POST" && req.path == "/api/upload/init" -> {
+                val json = JSONObject(String(req.body, Charsets.UTF_8))
+                val parentPath = json.optString("path", "")
+                val fileName = json.optString("name", "upload.bin")
+                val encrypted = json.optBoolean("encrypted", e2eeEnabled)
+                if (e2eeEnabled && !encrypted) {
+                    markResponseStarted()
+                    sendJson(out, 400, JSONObject().put("error", "E2EE encryption required"))
                     return
                 }
-                val rawBytes = storage.readBytes(doc)
-                if (rawBytes == null) {
-                    sendJson(out, 500, JSONObject().put("error", "Could not read file"))
+                val handle = storage.openOutputWriteHandle(rootUri, parentPath, fileName)
+                markResponseStarted()
+                if (handle == null) {
+                    sendJson(out, 500, JSONObject().put("error", "Could not open target file"))
                     return
                 }
-                val encryptRequested = e2eeEnabled && (req.query["encrypted"] != "0")
-                val payload = if (encryptRequested) {
-                    E2eeCryptoManager.encryptAesGcm(session.aesKey, rawBytes)
-                } else {
-                    rawBytes
-                }
-                val fileName = doc.name ?: "file"
-                val extraHeaders = mutableMapOf(
-                    "Content-Disposition" to "attachment; filename=\"${fileName.replace("\"", "")}\""
+                val uploadId = E2eeCryptoManager.generateHexToken(12)
+                activeUploads[uploadId] = PendingUpload(
+                    uploadId = uploadId,
+                    fileName = handle.documentFile.name ?: fileName,
+                    documentFile = handle.documentFile,
+                    outputStream = BufferedOutputStream(handle.outputStream, 64 * 1024),
+                    encrypted = encrypted,
+                    sessionToken = session.token,
+                    clientIp = clientIp
                 )
-                if (encryptRequested) {
-                    extraHeaders["X-VenuShare-E2EE"] = "AES-256-GCM"
+                sendJson(out, 200, JSONObject().put("uploadId", uploadId))
+            }
+
+            req.method == "POST" && req.path == "/api/upload/chunk" -> {
+                val uploadId = req.query["uploadId"] ?: ""
+                val pending = activeUploads[uploadId]
+                if (pending == null || pending.sessionToken != session.token) {
+                    markResponseStarted()
+                    sendJson(out, 404, JSONObject().put("error", "Upload session not found"))
+                    return
                 }
-                sendBytes(out, 200, "application/octet-stream", payload, extraHeaders)
+                val plainChunk = if (pending.encrypted) {
+                    try {
+                        E2eeCryptoManager.decryptAesGcm(session.aesKey, req.body)
+                    } catch (_: Throwable) {
+                        markResponseStarted()
+                        sendJson(out, 400, JSONObject().put("error", "Chunk E2EE decryption failed"))
+                        return
+                    }
+                } else {
+                    req.body
+                }
+                synchronized(pending) {
+                    pending.outputStream.write(plainChunk)
+                    pending.bytesWritten += plainChunk.size
+                }
+                markResponseStarted()
+                sendJson(
+                    out,
+                    200,
+                    JSONObject().put("ok", true).put("bytesWritten", pending.bytesWritten)
+                )
+            }
+
+            req.method == "POST" && req.path == "/api/upload/finish" -> {
+                val uploadId = req.query["uploadId"] ?: ""
+                val pending = activeUploads.remove(uploadId)
+                markResponseStarted()
+                if (pending == null || pending.sessionToken != session.token) {
+                    sendJson(out, 404, JSONObject().put("error", "Upload session not found"))
+                    return
+                }
+                synchronized(pending) {
+                    pending.outputStream.flush()
+                    pending.outputStream.close()
+                }
+                sendJson(
+                    out,
+                    200,
+                    JSONObject().put("ok", true).put("bytesWritten", pending.bytesWritten)
+                )
                 onTransferLogged(
                     TransferLogEntry(
                         id = UUID.randomUUID().toString(),
-                        fileName = fileName,
-                        direction = TransferDirection.DOWNLOAD,
-                        protocol = if (encryptRequested) TransferProtocol.WEB_E2EE else TransferProtocol.WEB_LAN,
-                        sizeBytes = rawBytes.size.toLong(),
-                        encrypted = encryptRequested,
+                        fileName = pending.fileName,
+                        direction = TransferDirection.UPLOAD,
+                        protocol = if (pending.encrypted) TransferProtocol.WEB_E2EE else TransferProtocol.WEB_LAN,
+                        sizeBytes = pending.bytesWritten,
+                        encrypted = pending.encrypted,
                         timestampMillis = System.currentTimeMillis(),
-                        clientInfo = clientIp
+                        clientInfo = pending.clientIp
                     )
                 )
+            }
+
+            req.method == "POST" && req.path == "/api/upload/abort" -> {
+                val uploadId = req.query["uploadId"] ?: ""
+                val pending = activeUploads.remove(uploadId)
+                if (pending != null) {
+                    closeAndDeletePending(pending)
+                }
+                markResponseStarted()
+                sendJson(out, 200, JSONObject().put("ok", true))
             }
 
             req.method == "POST" && req.path == "/api/upload" -> {
                 val parentPath = req.query["path"] ?: ""
                 val encodedName = req.headers["x-file-name"] ?: req.query["name"] ?: "upload.bin"
-                val fileName = try {
-                    URLDecoder.decode(encodedName, "UTF-8")
-                } catch (_: Exception) {
-                    encodedName
-                }
+                val fileName = runCatching { URLDecoder.decode(encodedName, "UTF-8") }.getOrDefault(encodedName)
                 val isEncrypted = req.headers["x-venushare-e2ee"] == "1"
                 if (e2eeEnabled && !isEncrypted) {
+                    markResponseStarted()
                     sendJson(out, 400, JSONObject().put("error", "E2EE encryption required"))
                     return
                 }
                 val plainBytes = if (isEncrypted) {
                     try {
                         E2eeCryptoManager.decryptAesGcm(session.aesKey, req.body)
-                    } catch (e: Exception) {
+                    } catch (_: Throwable) {
+                        markResponseStarted()
                         sendJson(out, 400, JSONObject().put("error", "E2EE decryption failed"))
                         return
                     }
@@ -400,6 +517,7 @@ class LocalHttpServer(
                     req.body
                 }
                 val ok = storage.writeFile(rootUri, parentPath, fileName, plainBytes)
+                markResponseStarted()
                 if (ok) {
                     sendJson(out, 200, JSONObject().put("ok", true))
                     onTransferLogged(
@@ -419,7 +537,137 @@ class LocalHttpServer(
                 }
             }
 
-            else -> sendJson(out, 404, JSONObject().put("error", "Not found"))
+            else -> {
+                markResponseStarted()
+                sendJson(out, 404, JSONObject().put("error", "Not found"))
+            }
+        }
+    }
+
+    private fun handleStreamingDownload(
+        req: HttpRequest,
+        rootUri: String,
+        session: Session,
+        clientIp: String,
+        out: OutputStream,
+        markResponseStarted: () -> Unit
+    ) {
+        val relPath = req.query["path"] ?: ""
+        val doc = storage.resolveDocument(rootUri, relPath)
+        if (doc == null || doc.isDirectory) {
+            markResponseStarted()
+            sendJson(out, 404, JSONObject().put("error", "File not found"))
+            return
+        }
+        val inputStream = storage.openInputStream(doc)
+        if (inputStream == null) {
+            markResponseStarted()
+            sendJson(out, 500, JSONObject().put("error", "Could not open file stream"))
+            return
+        }
+
+        val fileSize = doc.length().coerceAtLeast(0L)
+        val fileName = doc.name ?: "file"
+        val encryptRequested = e2eeEnabled && (req.query["encrypted"] != "0")
+        val contentLength = if (encryptRequested) {
+            E2eeCryptoManager.computeChunkedStreamLength(fileSize, E2eeCryptoManager.STREAM_CHUNK_SIZE)
+        } else {
+            fileSize
+        }
+
+        val asciiName = fileName.replace(Regex("[^\\x20-\\x7E]"), "_").replace("\"", "")
+        val utf8Name = URLEncoder.encode(fileName, "UTF-8").replace("+", "%20")
+
+        val extraHeaders = mutableMapOf(
+            "Content-Disposition" to "attachment; filename=\"$asciiName\"; filename*=UTF-8''$utf8Name",
+            "X-Plain-Size" to fileSize.toString()
+        )
+        if (encryptRequested) {
+            extraHeaders["X-VenuShare-E2EE"] = "VSENC2"
+        }
+
+        inputStream.use { stream ->
+            markResponseStarted()
+            sendHeaders(out, 200, "application/octet-stream", contentLength, extraHeaders)
+
+            if (encryptRequested) {
+                out.write(E2eeCryptoManager.buildStreamHeader(fileSize, E2eeCryptoManager.STREAM_CHUNK_SIZE))
+                val chunkBuf = ByteArray(E2eeCryptoManager.STREAM_CHUNK_SIZE)
+                if (fileSize == 0L) {
+                    val emptyEnc = E2eeCryptoManager.encryptAesGcmRange(session.aesKey, chunkBuf, 0, 0)
+                    out.write(emptyEnc)
+                } else {
+                    var remaining = fileSize
+                    while (remaining > 0L) {
+                        val targetRead = minOf(remaining, E2eeCryptoManager.STREAM_CHUNK_SIZE.toLong()).toInt()
+                        val actuallyRead = readUpTo(stream, chunkBuf, targetRead)
+                        if (actuallyRead <= 0) break
+                        val encryptedChunk = E2eeCryptoManager.encryptAesGcmRange(
+                            session.aesKey,
+                            chunkBuf,
+                            0,
+                            actuallyRead
+                        )
+                        out.write(encryptedChunk)
+                        remaining -= actuallyRead
+                    }
+                }
+            } else {
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val read = stream.read(buf)
+                    if (read <= 0) break
+                    out.write(buf, 0, read)
+                }
+            }
+            out.flush()
+        }
+
+        onTransferLogged(
+            TransferLogEntry(
+                id = UUID.randomUUID().toString(),
+                fileName = fileName,
+                direction = TransferDirection.DOWNLOAD,
+                protocol = if (encryptRequested) TransferProtocol.WEB_E2EE else TransferProtocol.WEB_LAN,
+                sizeBytes = fileSize,
+                encrypted = encryptRequested,
+                timestampMillis = System.currentTimeMillis(),
+                clientInfo = clientIp
+            )
+        )
+    }
+
+    private fun readUpTo(stream: InputStream, buffer: ByteArray, targetBytes: Int): Int {
+        var total = 0
+        while (total < targetBytes) {
+            val read = stream.read(buffer, total, targetBytes - total)
+            if (read == -1) break
+            total += read
+        }
+        return total
+    }
+
+    private fun closeAndDeletePending(pending: PendingUpload) {
+        synchronized(pending) {
+            runCatching { pending.outputStream.close() }
+            runCatching { pending.documentFile.delete() }
+        }
+    }
+
+    private fun abortAllUploads() {
+        val keys = activeUploads.keys.toList()
+        keys.forEach { id ->
+            activeUploads.remove(id)?.let { closeAndDeletePending(it) }
+        }
+    }
+
+    private fun pruneStaleUploads() {
+        val now = System.currentTimeMillis()
+        val staleIds = activeUploads.entries
+            .filter { now - it.value.createdAt > 10 * 60_000L }
+            .map { it.key }
+        staleIds.forEach { id ->
+            activeUploads.remove(id)?.let { closeAndDeletePending(it) }
         }
     }
 
@@ -455,6 +703,26 @@ class LocalHttpServer(
         out.flush()
     }
 
+    private fun sendHeaders(
+        out: OutputStream,
+        status: Int,
+        contentType: String,
+        contentLength: Long,
+        extraHeaders: Map<String, String> = emptyMap()
+    ) {
+        val sb = StringBuilder()
+        sb.append("HTTP/1.1 ").append(status).append(' ').append(reasonPhrase(status)).append("\r\n")
+        sb.append("Content-Type: ").append(contentType).append("\r\n")
+        sb.append("Content-Length: ").append(contentLength).append("\r\n")
+        sb.append("Cache-Control: no-store\r\n")
+        sb.append("Access-Control-Allow-Origin: *\r\n")
+        sb.append("Access-Control-Expose-Headers: X-VenuShare-E2EE, X-Plain-Size, Content-Disposition\r\n")
+        extraHeaders.forEach { (k, v) -> sb.append(k).append(": ").append(v).append("\r\n") }
+        sb.append("Connection: close\r\n\r\n")
+        out.write(sb.toString().toByteArray(Charsets.US_ASCII))
+        out.flush()
+    }
+
     private fun sendBytes(
         out: OutputStream,
         status: Int,
@@ -462,16 +730,7 @@ class LocalHttpServer(
         body: ByteArray,
         extraHeaders: Map<String, String> = emptyMap()
     ) {
-        val sb = StringBuilder()
-        sb.append("HTTP/1.1 ").append(status).append(' ').append(reasonPhrase(status)).append("\r\n")
-        sb.append("Content-Type: ").append(contentType).append("\r\n")
-        sb.append("Content-Length: ").append(body.size).append("\r\n")
-        sb.append("Cache-Control: no-store\r\n")
-        sb.append("Access-Control-Allow-Origin: *\r\n")
-        sb.append("Access-Control-Expose-Headers: X-VenuShare-E2EE, Content-Disposition\r\n")
-        extraHeaders.forEach { (k, v) -> sb.append(k).append(": ").append(v).append("\r\n") }
-        sb.append("Connection: close\r\n\r\n")
-        out.write(sb.toString().toByteArray(Charsets.US_ASCII))
+        sendHeaders(out, status, contentType, body.size.toLong(), extraHeaders)
         out.write(body)
         out.flush()
     }

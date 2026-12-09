@@ -33,7 +33,6 @@
       line-height: 1.5;
     }
 
-    /* Animated Aurora Background */
     .aurora-bg {
       position: fixed;
       inset: 0;
@@ -72,6 +71,11 @@
       50% { box-shadow: 0 0 32px rgba(34, 211, 238, 0.55), inset 0 0 18px rgba(16, 185, 129, 0.12); }
     }
 
+    @keyframes shimmerSweep {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(220%); }
+    }
+
     @keyframes shake {
       0%, 100% { transform: translateX(0); }
       20%, 60% { transform: translateX(-8px); }
@@ -94,7 +98,6 @@
       color: transparent;
     }
 
-    /* PIN Gate Screen */
     #auth-screen {
       min-height: 100vh;
       display: flex;
@@ -255,7 +258,6 @@
       border: 1px solid rgba(139, 92, 246, 0.25);
     }
 
-    /* App Shell */
     #app-screen {
       display: none;
       max-width: 1220px;
@@ -329,7 +331,6 @@
       flex-wrap: wrap;
     }
 
-    /* Dropzone */
     .dropzone {
       padding: 26px 20px;
       text-align: center;
@@ -348,24 +349,10 @@
       transform: scale(1.005);
     }
 
-    .dropzone-icon {
-      font-size: 30px;
-      margin-bottom: 6px;
-      display: inline-block;
-    }
+    .dropzone-icon { font-size: 30px; margin-bottom: 6px; display: inline-block; }
+    .dropzone-title { font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+    .dropzone-sub { color: var(--muted); font-size: 13px; }
 
-    .dropzone-title {
-      font-weight: 700;
-      font-size: 15px;
-      margin-bottom: 4px;
-    }
-
-    .dropzone-sub {
-      color: var(--muted);
-      font-size: 13px;
-    }
-
-    /* Full-page drag overlay */
     #drag-overlay {
       position: fixed;
       inset: 0;
@@ -390,7 +377,6 @@
       animation: pulseGlow 1.5s infinite;
     }
 
-    /* Toolbar & Breadcrumbs */
     .toolbar {
       display: flex;
       flex-wrap: wrap;
@@ -421,12 +407,7 @@
     .crumb:hover { color: var(--text); border-color: var(--border); }
     .crumb.active { color: var(--cyan); background: rgba(34, 211, 238, 0.1); border-color: rgba(34, 211, 238, 0.3); font-weight: 600; }
 
-    .search-wrap {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
+    .search-wrap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
     .search-input {
       background: rgba(5, 8, 17, 0.7);
@@ -441,38 +422,85 @@
     }
     .search-input:focus { border-color: var(--cyan); }
 
-    /* Upload Progress Queue */
+    /* Enhanced Animated Transfer Queue */
     #transfer-queue {
       display: none;
       flex-direction: column;
-      gap: 8px;
-      margin-bottom: 16px;
+      gap: 10px;
+      margin-bottom: 18px;
     }
     .transfer-item {
-      padding: 12px 16px;
+      padding: 14px 18px;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 9px;
+      border-color: rgba(34, 211, 238, 0.38);
+      animation: fadeSlideUp 0.25s ease-out, pulseGlow 2.4s infinite;
     }
-    .transfer-row {
+    .transfer-item.done { animation: fadeSlideUp 0.25s ease-out; border-color: rgba(16, 185, 129, 0.5); }
+    .transfer-item.failed { animation: fadeSlideUp 0.25s ease-out; border-color: rgba(244, 63, 94, 0.5); }
+
+    .transfer-top {
       display: flex;
+      align-items: center;
       justify-content: space-between;
-      font-size: 13px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .transfer-name {
+      font-size: 14px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .transfer-stats {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 12.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--muted);
+    }
+    .transfer-pct {
+      color: var(--cyan);
+      font-weight: 700;
+      font-size: 14px;
     }
     .progress-track {
-      height: 6px;
+      position: relative;
+      height: 8px;
       background: rgba(255, 255, 255, 0.08);
       border-radius: 999px;
       overflow: hidden;
     }
     .progress-fill {
+      position: relative;
       height: 100%;
       width: 0%;
-      background: linear-gradient(90deg, var(--cyan), var(--emerald));
-      transition: width 0.2s ease;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--cyan), var(--emerald), var(--violet));
+      box-shadow: 0 0 12px rgba(34, 211, 238, 0.65);
+      transition: width 0.18s ease-out;
+      overflow: hidden;
+    }
+    .progress-fill.active::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      width: 45%;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+      animation: shimmerSweep 1.2s infinite;
+    }
+    .transfer-sub {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
     }
 
-    /* File Grid / List */
     .file-grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
@@ -495,11 +523,7 @@
       box-shadow: 0 12px 30px rgba(34, 211, 238, 0.12);
     }
 
-    .file-head {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
+    .file-head { display: flex; align-items: center; gap: 12px; }
 
     .file-icon {
       width: 42px;
@@ -517,18 +541,8 @@
     .icon-bin { background: rgba(148, 163, 184, 0.12); border: 1px solid rgba(148, 163, 184, 0.25); }
 
     .file-info { min-width: 0; flex: 1; }
-    .file-name {
-      font-weight: 600;
-      font-size: 14px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .file-meta {
-      font-size: 12px;
-      color: var(--muted);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    }
+    .file-name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .file-meta { font-size: 12px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
     .file-actions {
       display: flex;
@@ -538,13 +552,8 @@
       padding-top: 10px;
     }
 
-    .empty-state {
-      text-align: center;
-      padding: 54px 20px;
-      color: var(--muted);
-    }
+    .empty-state { text-align: center; padding: 54px 20px; color: var(--muted); }
 
-    /* Footer */
     .app-footer {
       margin-top: 30px;
       padding: 18px 22px;
@@ -557,7 +566,6 @@
       color: var(--muted);
     }
 
-    /* Modal */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -589,12 +597,7 @@
       border-bottom: 1px solid var(--border);
     }
 
-    .modal-body {
-      padding: 18px 20px;
-      overflow: auto;
-      flex: 1;
-    }
-
+    .modal-body { padding: 18px 20px; overflow: auto; flex: 1; }
     .modal-body img { max-width: 100%; max-height: 64vh; border-radius: 12px; display: block; margin: 0 auto; }
     .modal-body pre {
       background: #060a14;
@@ -607,7 +610,6 @@
       border: 1px solid var(--border);
     }
 
-    /* Toast */
     #toast-wrap {
       position: fixed;
       bottom: 22px;
@@ -696,19 +698,17 @@
       </div>
     </header>
 
-    <!-- Drag & Drop Zone -->
     <div class="dropzone" id="dropzone">
       <div class="dropzone-icon">🚀</div>
-      <div class="dropzone-title">Drag & Drop Files Anywhere to Upload</div>
+      <div class="dropzone-title">Drag &amp; Drop Files Anywhere to Upload</div>
       <div class="dropzone-sub">
-        Encrypted client-side with your 4-digit PIN key before transfer • Or click to browse files
+        Streamed in 1 MB AES-256-GCM encrypted chunks with live progress, ETA &amp; cancel support
       </div>
     </div>
 
-    <!-- Transfer Queue -->
+    <!-- Active Transfers Queue (Uploads & Downloads) -->
     <div id="transfer-queue"></div>
 
-    <!-- Navigation & Search Toolbar -->
     <div class="glass toolbar">
       <nav class="breadcrumbs" id="breadcrumbs"></nav>
       <div class="search-wrap">
@@ -716,15 +716,13 @@
       </div>
     </div>
 
-    <!-- Files Grid -->
     <section id="file-grid" class="file-grid"></section>
     <div id="empty-state" class="glass empty-state" style="display: none;">
       <div style="font-size: 38px; margin-bottom: 10px;">📂</div>
       <h3 style="color: var(--text); margin-bottom: 4px;">This folder is empty</h3>
-      <p>Drag & drop files above or create a new folder to start sharing.</p>
+      <p>Drag &amp; drop files above or create a new folder to start sharing.</p>
     </div>
 
-    <!-- Developer Footer -->
     <footer class="glass app-footer">
       <div>
         <strong class="brand-gradient">VENUSHAN</strong> — Encrypted Local Share &amp; Browser File Bridge
@@ -736,7 +734,6 @@
     </footer>
   </main>
 
-  <!-- Full-screen Drag Overlay -->
   <div id="drag-overlay">
     <div class="drag-overlay-box">
       <div style="font-size: 46px; margin-bottom: 12px;">🔐</div>
@@ -745,7 +742,6 @@
     </div>
   </div>
 
-  <!-- Preview Modal -->
   <div class="modal-backdrop" id="preview-modal">
     <div class="glass modal-card">
       <div class="modal-head">
@@ -764,7 +760,6 @@
   <script>
     // =========================================================================
     // Pure-JS + WebCrypto Hybrid Cryptography (SHA-256, HMAC, PBKDF2, AES-256-GCM)
-    // Works identically on localhost/HTTPS (WebCrypto) and LAN HTTP (pure-JS).
     // =========================================================================
     const VenuCrypto = (() => {
       const K = new Uint32Array([
@@ -859,7 +854,6 @@
         return out.slice(0, dkLen);
       }
 
-      // AES-256 block cipher
       const SBOX = new Uint8Array([
         0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
         0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
@@ -906,7 +900,6 @@
         for (let i = 0; i < 16; i++) s[i] ^= rk[i];
         for (let round = 1; round <= 14; round++) {
           for (let i = 0; i < 16; i++) s[i] = SBOX[s[i]];
-          // ShiftRows
           let t = s[1]; s[1] = s[5]; s[5] = s[9]; s[9] = s[13]; s[13] = t;
           t = s[2]; s[2] = s[10]; s[10] = t; t = s[6]; s[6] = s[14]; s[14] = t;
           t = s[15]; s[15] = s[11]; s[11] = s[7]; s[7] = s[3]; s[3] = t;
@@ -926,7 +919,6 @@
         return s;
       }
 
-      // GHASH over GF(2^128)
       function gfMul(X, Y) {
         const Z = new Uint8Array(16);
         const V = new Uint8Array(Y);
@@ -949,7 +941,6 @@
           for (let j = 0; j < 16 && i + j < ct.length; j++) y[j] ^= ct[i + j];
           y.set(gfMul(y, H));
         }
-        // 64-bit AAD len (0) || 64-bit CT bit length
         const lenBlock = new Uint8Array(16);
         const dv = new DataView(lenBlock.buffer);
         const bitLen = ct.length * 8;
@@ -1078,6 +1069,7 @@
       token: null,
       sessionKey: null,
       e2eeEnabled: true,
+      chunkSize: 1048576,
       currentPath: "",
       items: [],
       searchQuery: "",
@@ -1095,7 +1087,7 @@
       el.style.borderColor = isError ? "rgba(244, 63, 94, 0.7)" : "rgba(34, 211, 238, 0.55)";
       el.textContent = msg;
       $("toast-wrap").appendChild(el);
-      setTimeout(() => el.remove(), 3400);
+      setTimeout(() => el.remove(), 3600);
     }
 
     function formatBytes(bytes) {
@@ -1104,6 +1096,20 @@
       let v = bytes, i = 0;
       while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
       return `${v.toFixed(v >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
+    }
+
+    function formatEta(seconds) {
+      if (!isFinite(seconds) || seconds <= 0) return "Calculating...";
+      if (seconds < 1) return "< 1s left";
+      const s = Math.ceil(seconds);
+      if (s < 60) return `${s}s left`;
+      const m = Math.floor(s / 60);
+      const rem = s % 60;
+      return `${m}m ${rem}s left`;
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
     }
 
     function fileIconFor(item) {
@@ -1116,6 +1122,89 @@
       return { cls: "icon-bin", icon: "📦" };
     }
 
+    // Transfer UI Helper with Percentage, Speed, ETA, Animation & Cancel
+    function createTransferCard(directionLabel, fileName, totalBytes, onCancel) {
+      const queue = $("transfer-queue");
+      queue.style.display = "flex";
+
+      const card = document.createElement("div");
+      card.className = "glass transfer-item";
+      card.innerHTML = `
+        <div class="transfer-top">
+          <div class="transfer-name">
+            <span>${directionLabel}</span>
+            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(fileName)}</span>
+          </div>
+          <div class="transfer-stats">
+            <span class="transfer-pct">0%</span>
+            <button class="btn btn-danger btn-sm t-cancel">✕ Cancel</button>
+          </div>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill active"></div>
+        </div>
+        <div class="transfer-sub">
+          <span class="t-bytes">0 B / ${formatBytes(totalBytes)}</span>
+          <span class="t-eta">Preparing...</span>
+        </div>
+      `;
+      queue.prepend(card);
+
+      const pctEl = card.querySelector(".transfer-pct");
+      const fillEl = card.querySelector(".progress-fill");
+      const bytesEl = card.querySelector(".t-bytes");
+      const etaEl = card.querySelector(".t-eta");
+      const cancelBtn = card.querySelector(".t-cancel");
+      const startedAt = performance.now();
+
+      cancelBtn.onclick = () => {
+        cancelBtn.disabled = true;
+        cancelBtn.textContent = "Cancelling...";
+        onCancel();
+      };
+
+      return {
+        update(doneBytes, statusNote) {
+          const pct = totalBytes > 0 ? Math.min(100, Math.round((doneBytes / totalBytes) * 100)) : 0;
+          const elapsedSec = Math.max(0.15, (performance.now() - startedAt) / 1000);
+          const speedBps = doneBytes / elapsedSec;
+          const etaSec = speedBps > 0 && totalBytes > doneBytes ? (totalBytes - doneBytes) / speedBps : 0;
+
+          pctEl.textContent = `${pct}%`;
+          fillEl.style.width = `${pct}%`;
+          bytesEl.textContent = `${formatBytes(doneBytes)} / ${formatBytes(totalBytes)} • ${formatBytes(speedBps)}/s`;
+          etaEl.textContent = statusNote || formatEta(etaSec);
+        },
+        complete(message) {
+          card.classList.add("done");
+          fillEl.classList.remove("active");
+          fillEl.style.width = "100%";
+          pctEl.textContent = "100%";
+          pctEl.style.color = "var(--emerald)";
+          etaEl.textContent = message;
+          etaEl.style.color = "var(--emerald)";
+          cancelBtn.remove();
+          setTimeout(() => {
+            card.remove();
+            if (!queue.children.length) queue.style.display = "none";
+          }, 3200);
+        },
+        fail(message) {
+          card.classList.add("failed");
+          fillEl.classList.remove("active");
+          pctEl.style.color = "var(--rose)";
+          etaEl.textContent = message;
+          etaEl.style.color = "var(--rose)";
+          cancelBtn.textContent = "Dismiss";
+          cancelBtn.disabled = false;
+          cancelBtn.onclick = () => {
+            card.remove();
+            if (!queue.children.length) queue.style.display = "none";
+          };
+        }
+      };
+    }
+
     // PIN UX
     pinInputs.forEach((inp, idx) => {
       inp.addEventListener("input", () => {
@@ -1124,11 +1213,8 @@
         if (pinInputs.every(i => i.value.length === 1)) submitPin();
       });
       inp.addEventListener("keydown", (e) => {
-        if (e.key === "Backspace" && !inp.value && idx > 0) {
-          pinInputs[idx - 1].focus();
-        } else if (e.key === "Enter") {
-          submitPin();
-        }
+        if (e.key === "Backspace" && !inp.value && idx > 0) pinInputs[idx - 1].focus();
+        else if (e.key === "Enter") submitPin();
       });
     });
 
@@ -1139,6 +1225,7 @@
         const res = await fetch("/api/info");
         const info = await res.json();
         state.e2eeEnabled = !!info.e2eeEnabled;
+        state.chunkSize = info.chunkSize || 1048576;
         state.rootName = info.activeFolderName || "Shared Folder";
         $("auth-folder-hint").textContent = `Connecting to "${state.rootName}" • Enter 4-digit PIN`;
         $("shared-root-label").textContent = state.rootName;
@@ -1203,7 +1290,7 @@
       const res = await fetch(url, Object.assign({}, options, { headers }));
       if (res.status === 401) {
         lockSession();
-        throw new Error("Session expired");
+        throw new Error("Session expired — please re-enter PIN");
       }
       return res;
     }
@@ -1313,25 +1400,130 @@
       });
     }
 
-    function escapeHtml(s) {
-      return s.replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-    }
-
-    async function fetchDecryptedBytes(item) {
+    // Streaming VSENC2 Download with Progress, Speed, ETA & Cancel
+    async function streamDownloadBytes(item, onProgress, abortSignal) {
       const encFlag = state.e2eeEnabled ? "1" : "0";
-      const res = await apiFetch(`/api/download?path=${encodeURIComponent(item.relativePath)}&encrypted=${encFlag}`);
-      if (!res.ok) throw new Error("Download failed");
-      const raw = new Uint8Array(await res.arrayBuffer());
-      if (state.e2eeEnabled && res.headers.get("X-VenuShare-E2EE") === "AES-256-GCM") {
-        return await VenuCrypto.decryptAesGcm(state.sessionKey, raw);
+      const res = await apiFetch(
+        `/api/download?path=${encodeURIComponent(item.relativePath)}&encrypted=${encFlag}`,
+        { signal: abortSignal }
+      );
+      if (!res.ok) {
+        let errMsg = `HTTP ${res.status}`;
+        try { const j = await res.json(); if (j.error) errMsg = j.error; } catch (_) {}
+        throw new Error(errMsg);
       }
-      return raw;
+
+      const mode = res.headers.get("X-VenuShare-E2EE");
+      const plainTotalHeader = parseInt(res.headers.get("X-Plain-Size") || item.sizeBytes || "0", 10);
+
+      if (mode !== "VSENC2") {
+        // Unencrypted or fallback streaming
+        const reader = res.body ? res.body.getReader() : null;
+        if (!reader) {
+          const raw = new Uint8Array(await res.arrayBuffer());
+          onProgress(raw.length, raw.length);
+          return raw;
+        }
+        const chunks = [];
+        let received = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          received += value.length;
+          onProgress(received, plainTotalHeader || received);
+        }
+        const merged = new Uint8Array(received);
+        let pos = 0;
+        for (const c of chunks) { merged.set(c, pos); pos += c.length; }
+        return merged;
+      }
+
+      // Parse VSENC2 streaming encrypted format: [20B header][chunks of 12B IV + CT + 16B TAG]
+      const reader = res.body.getReader();
+      let buf = new Uint8Array(0);
+      let headerParsed = false;
+      let plainSize = 0;
+      let chunkSize = state.chunkSize;
+      let remainingPlain = 0;
+      let decryptedBytes = 0;
+      const plainParts = [];
+
+      function appendBuffer(newData) {
+        const next = new Uint8Array(buf.length + newData.length);
+        next.set(buf, 0);
+        next.set(newData, buf.length);
+        buf = next;
+      }
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (value && value.length > 0) appendBuffer(value);
+
+        if (!headerParsed && buf.length >= 20) {
+          const magic = String.fromCharCode(...buf.slice(0, 6));
+          if (magic !== "VSENC2") throw new Error("Invalid encrypted stream header");
+          const dv = new DataView(buf.buffer, buf.byteOffset, 20);
+          const hi = dv.getUint32(8, false);
+          const lo = dv.getUint32(12, false);
+          plainSize = hi * 0x100000000 + lo;
+          chunkSize = dv.getUint32(16, false);
+          remainingPlain = plainSize;
+          buf = buf.slice(20);
+          headerParsed = true;
+          onProgress(0, plainSize);
+        }
+
+        if (headerParsed) {
+          while (true) {
+            if (plainSize === 0 && plainParts.length === 0) {
+              if (buf.length < 28) break;
+              const encChunk = buf.slice(0, 28);
+              buf = buf.slice(28);
+              const dec = await VenuCrypto.decryptAesGcm(state.sessionKey, encChunk);
+              plainParts.push(dec);
+              onProgress(0, 0);
+              break;
+            }
+            if (remainingPlain <= 0) break;
+            const expectedPlain = Math.min(remainingPlain, chunkSize);
+            const expectedEnc = expectedPlain + 28;
+            if (buf.length < expectedEnc) break;
+
+            const encChunk = buf.slice(0, expectedEnc);
+            buf = buf.slice(expectedEnc);
+            const dec = await VenuCrypto.decryptAesGcm(state.sessionKey, encChunk);
+            plainParts.push(dec);
+            remainingPlain -= expectedPlain;
+            decryptedBytes += dec.length;
+            onProgress(decryptedBytes, plainSize);
+          }
+        }
+
+        if (done) break;
+      }
+
+      if (!headerParsed) throw new Error("Incomplete encrypted stream");
+      if (remainingPlain > 0) throw new Error("Download interrupted before completion");
+
+      const finalOut = new Uint8Array(decryptedBytes);
+      let off = 0;
+      for (const p of plainParts) {
+        finalOut.set(p, off);
+        off += p.length;
+      }
+      return finalOut;
     }
 
     async function downloadFile(item) {
+      const controller = new AbortController();
+      const ui = createTransferCard("⬇", item.name, item.sizeBytes, () => controller.abort());
       try {
-        toast(state.e2eeEnabled ? `Decrypting ${item.name}...` : `Downloading ${item.name}...`);
-        const plain = await fetchDecryptedBytes(item);
+        const plain = await streamDownloadBytes(
+          item,
+          (doneBytes, totalBytes) => ui.update(doneBytes, state.e2eeEnabled ? null : "Downloading..."),
+          controller.signal
+        );
         const blob = new Blob([plain], { type: item.mimeType || "application/octet-stream" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
@@ -1340,9 +1532,16 @@
         document.body.appendChild(a);
         a.click();
         a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        ui.complete(state.e2eeEnabled ? "Decrypted & Saved ✓" : "Downloaded ✓");
       } catch (e) {
-        toast("Download error: " + e.message, true);
+        if (e.name === "AbortError") {
+          ui.fail("Download cancelled");
+          toast(`Cancelled ${item.name}`);
+        } else {
+          ui.fail("Failed: " + e.message);
+          toast("Download error: " + e.message, true);
+        }
       }
     }
 
@@ -1351,12 +1550,13 @@
       $("preview-title").textContent = item.name;
       $("preview-body").innerHTML = `<p style="color:var(--muted);">Loading &amp; decrypting preview...</p>`;
       $("preview-modal").classList.add("open");
+      const controller = new AbortController();
       try {
-        if (item.sizeBytes > 25 * 1024 * 1024) {
-          $("preview-body").innerHTML = `<p>File is ${formatBytes(item.sizeBytes)}. Use Download for large files.</p>`;
+        if (item.sizeBytes > 30 * 1024 * 1024) {
+          $("preview-body").innerHTML = `<p>File is ${formatBytes(item.sizeBytes)}. Click Download to stream and save locally.</p>`;
           return;
         }
-        const bytes = await fetchDecryptedBytes(item);
+        const bytes = await streamDownloadBytes(item, () => {}, controller.signal);
         const mime = (item.mimeType || "").toLowerCase();
         if (state.previewBlobUrl) URL.revokeObjectURL(state.previewBlobUrl);
         const blob = new Blob([bytes], { type: mime || "application/octet-stream" });
@@ -1385,58 +1585,112 @@
     $("preview-close-btn").onclick = () => $("preview-modal").classList.remove("open");
     $("preview-download-btn").onclick = () => { if (state.previewItem) downloadFile(state.previewItem); };
 
-    // Drag & Drop + File Upload with E2EE
+    // Chunked Upload with XHR Progress, ETA & Cancel
+    function sendChunkXhr(uploadId, payload, onChunkProgress, setAbortHandle) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        setAbortHandle(xhr);
+        xhr.open("POST", `/api/upload/chunk?uploadId=${encodeURIComponent(uploadId)}`, true);
+        xhr.setRequestHeader("Authorization", "Bearer " + state.token);
+        xhr.setRequestHeader("Content-Type", "application/octet-stream");
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable) onChunkProgress(ev.loaded, ev.total);
+        };
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) resolve();
+          else reject(new Error(`Server error ${xhr.status}`));
+        };
+        xhr.onerror = () => reject(new Error("Network connection lost"));
+        xhr.onabort = () => reject(Object.assign(new Error("Cancelled"), { isCancelled: true }));
+        xhr.send(payload);
+      });
+    }
+
+    async function uploadSingleFile(file) {
+      let cancelled = false;
+      let activeXhr = null;
+      let uploadId = null;
+
+      const ui = createTransferCard(state.e2eeEnabled ? "🔐" : "⬆", file.name, file.size, () => {
+        cancelled = true;
+        if (activeXhr) activeXhr.abort();
+      });
+
+      try {
+        const initRes = await apiFetch("/api/upload/init", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            path: state.currentPath,
+            name: file.name,
+            size: file.size,
+            encrypted: state.e2eeEnabled
+          })
+        });
+        if (!initRes.ok) throw new Error("Failed to initialize upload");
+        const initData = await initRes.json();
+        uploadId = initData.uploadId;
+
+        const chunkSize = state.chunkSize || 1048576;
+        const totalChunks = Math.max(1, Math.ceil(file.size / chunkSize));
+        let uploadedPlain = 0;
+
+        for (let idx = 0; idx < totalChunks; idx++) {
+          if (cancelled) throw Object.assign(new Error("Cancelled"), { isCancelled: true });
+
+          const start = idx * chunkSize;
+          const end = Math.min(file.size, start + chunkSize);
+          const slice = file.slice(start, end);
+          const plainBuf = new Uint8Array(await slice.arrayBuffer());
+
+          if (cancelled) throw Object.assign(new Error("Cancelled"), { isCancelled: true });
+
+          ui.update(uploadedPlain, state.e2eeEnabled ? `Encrypting chunk ${idx + 1}/${totalChunks}...` : null);
+          const payload = state.e2eeEnabled
+            ? await VenuCrypto.encryptAesGcm(state.sessionKey, plainBuf)
+            : plainBuf;
+
+          await sendChunkXhr(
+            uploadId,
+            payload,
+            (loaded, total) => {
+              const frac = total > 0 ? loaded / total : 1;
+              const estPlain = uploadedPlain + Math.round(plainBuf.length * frac);
+              ui.update(estPlain, null);
+            },
+            (xhr) => { activeXhr = xhr; }
+          );
+
+          uploadedPlain += plainBuf.length;
+          ui.update(uploadedPlain, null);
+        }
+
+        if (cancelled) throw Object.assign(new Error("Cancelled"), { isCancelled: true });
+
+        const finishRes = await apiFetch(`/api/upload/finish?uploadId=${encodeURIComponent(uploadId)}`, {
+          method: "POST"
+        });
+        if (!finishRes.ok) throw new Error("Could not finalize upload");
+        ui.complete(state.e2eeEnabled ? "Encrypted & Saved ✓" : "Uploaded ✓");
+      } catch (err) {
+        if (uploadId) {
+          apiFetch(`/api/upload/abort?uploadId=${encodeURIComponent(uploadId)}`, { method: "POST" }).catch(() => {});
+        }
+        if (err && err.isCancelled) {
+          ui.fail("Upload cancelled");
+          toast(`Cancelled ${file.name}`);
+        } else {
+          ui.fail("Failed: " + (err.message || "Upload error"));
+          toast(`Upload failed: ${file.name}`, true);
+        }
+      }
+    }
+
     async function uploadFiles(fileList) {
       const files = Array.from(fileList || []);
       if (!files.length) return;
-      const queue = $("transfer-queue");
-      queue.style.display = "flex";
-
       for (const file of files) {
-        const card = document.createElement("div");
-        card.className = "glass transfer-item";
-        card.innerHTML = `
-          <div class="transfer-row">
-            <span>${state.e2eeEnabled ? "🔐" : "⬆"} ${escapeHtml(file.name)} (${formatBytes(file.size)})</span>
-            <span class="t-status" style="color:var(--cyan);">Encrypting...</span>
-          </div>
-          <div class="progress-track"><div class="progress-fill"></div></div>
-        `;
-        queue.prepend(card);
-        const statusEl = card.querySelector(".t-status");
-        const fillEl = card.querySelector(".progress-fill");
-
-        try {
-          const buf = new Uint8Array(await file.arrayBuffer());
-          fillEl.style.width = "35%";
-          let payload = buf;
-          if (state.e2eeEnabled) {
-            payload = await VenuCrypto.encryptAesGcm(state.sessionKey, buf);
-          }
-          fillEl.style.width = "65%";
-          statusEl.textContent = "Uploading...";
-
-          const res = await apiFetch(
-            `/api/upload?path=${encodeURIComponent(state.currentPath)}`,
-            {
-              method: "POST",
-              headers: {
-                "X-File-Name": encodeURIComponent(file.name),
-                "X-VenuShare-E2EE": state.e2eeEnabled ? "1" : "0",
-                "Content-Type": "application/octet-stream"
-              },
-              body: payload
-            }
-          );
-          if (!res.ok) throw new Error("Upload rejected");
-          fillEl.style.width = "100%";
-          statusEl.textContent = state.e2eeEnabled ? "Encrypted & Saved ✓" : "Saved ✓";
-          statusEl.style.color = "var(--emerald)";
-          setTimeout(() => card.remove(), 3000);
-        } catch (err) {
-          statusEl.textContent = "Failed: " + err.message;
-          statusEl.style.color = "var(--rose)";
-        }
+        await uploadSingleFile(file);
       }
       await loadFiles(state.currentPath);
     }

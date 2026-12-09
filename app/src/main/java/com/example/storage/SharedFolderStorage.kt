@@ -16,6 +16,11 @@ class SharedFolderStorage(private val context: Context) {
         val totalSizeBytes: Long
     )
 
+    data class OpenWriteHandle(
+        val documentFile: DocumentFile,
+        val outputStream: OutputStream
+    )
+
     fun inspectTree(uriString: String): FolderStats? {
         val root = DocumentFile.fromTreeUri(context, Uri.parse(uriString)) ?: return null
         if (!root.exists() || !root.isDirectory) return null
@@ -69,8 +74,25 @@ class SharedFolderStorage(private val context: Context) {
         return context.contentResolver.openInputStream(doc.uri)
     }
 
-    fun readBytes(doc: DocumentFile): ByteArray? {
-        return openInputStream(doc)?.use { it.readBytes() }
+    fun openOutputWriteHandle(
+        rootUriString: String,
+        parentRelativePath: String,
+        fileName: String
+    ): OpenWriteHandle? {
+        val parent = resolveDirectory(rootUriString, parentRelativePath) ?: return null
+        val safeName = sanitizeFileName(fileName)
+        if (safeName.isEmpty()) return null
+        val existing = parent.findFile(safeName)
+        if (existing != null && existing.isFile) {
+            existing.delete()
+        }
+        val mime = guessMimeType(safeName)
+        val created = parent.createFile(mime, safeName) ?: return null
+        val stream = context.contentResolver.openOutputStream(created.uri, "w") ?: run {
+            created.delete()
+            return null
+        }
+        return OpenWriteHandle(created, stream)
     }
 
     fun writeFile(
@@ -79,20 +101,12 @@ class SharedFolderStorage(private val context: Context) {
         fileName: String,
         data: ByteArray
     ): Boolean {
-        val parent = resolveDirectory(rootUriString, parentRelativePath) ?: return false
-        val safeName = sanitizeFileName(fileName)
-        if (safeName.isEmpty()) return false
-        val existing = parent.findFile(safeName)
-        if (existing != null && existing.isFile) {
-            existing.delete()
-        }
-        val mime = guessMimeType(safeName)
-        val created = parent.createFile(mime, safeName) ?: return false
-        return context.contentResolver.openOutputStream(created.uri, "w")?.use { out ->
+        val handle = openOutputWriteHandle(rootUriString, parentRelativePath, fileName) ?: return false
+        return handle.outputStream.use { out ->
             out.write(data)
             out.flush()
             true
-        } ?: false
+        }
     }
 
     fun writeFileStream(
@@ -101,20 +115,12 @@ class SharedFolderStorage(private val context: Context) {
         fileName: String,
         writer: (OutputStream) -> Unit
     ): Boolean {
-        val parent = resolveDirectory(rootUriString, parentRelativePath) ?: return false
-        val safeName = sanitizeFileName(fileName)
-        if (safeName.isEmpty()) return false
-        val existing = parent.findFile(safeName)
-        if (existing != null && existing.isFile) {
-            existing.delete()
-        }
-        val mime = guessMimeType(safeName)
-        val created = parent.createFile(mime, safeName) ?: return false
-        return context.contentResolver.openOutputStream(created.uri, "w")?.use { out ->
+        val handle = openOutputWriteHandle(rootUriString, parentRelativePath, fileName) ?: return false
+        return handle.outputStream.use { out ->
             writer(out)
             out.flush()
             true
-        } ?: false
+        }
     }
 
     fun createDirectory(rootUriString: String, parentRelativePath: String, dirName: String): Boolean {

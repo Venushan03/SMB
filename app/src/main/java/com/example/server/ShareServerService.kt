@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -92,6 +93,7 @@ class ShareServerService : Service() {
     private var httpServer: LocalHttpServer? = null
     private var nsdManager: NsdManager? = null
     private var registrationListener: NsdManager.RegistrationListener? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -104,7 +106,6 @@ class ShareServerService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 stopServerAndSelf()
-                return START_NOT_STICKY
             }
             ACTION_START -> {
                 val port = intent.getIntExtra(EXTRA_PORT, 8080)
@@ -114,8 +115,11 @@ class ShareServerService : Service() {
                 val e2ee = intent.getBooleanExtra(EXTRA_E2EE, true)
                 startServer(port, pin, folderUri, folderName, e2ee)
             }
+            else -> {
+                stopSelf()
+            }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun startServer(
@@ -136,6 +140,8 @@ class ShareServerService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+
+        acquireWifiLock()
 
         try {
             httpServer?.stop()
@@ -168,7 +174,8 @@ class ShareServerService : Service() {
                 )
             }
             registerMdnsService(port)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            releaseWifiLock()
             ServerRuntimeHub.updateStatus {
                 it.copy(
                     isRunning = false,
@@ -177,6 +184,34 @@ class ShareServerService : Service() {
             }
             stopSelf()
         }
+    }
+
+    private fun acquireWifiLock() {
+        releaseWifiLock()
+        try {
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
+            @Suppress("DEPRECATION")
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            wifiLock = wm.createWifiLock(mode, "VenuShare:ServerLock").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun releaseWifiLock() {
+        try {
+            if (wifiLock?.isHeld == true) {
+                wifiLock?.release()
+            }
+        } catch (_: Throwable) {
+        }
+        wifiLock = null
     }
 
     private fun registerMdnsService(port: Int) {
@@ -203,14 +238,14 @@ class ShareServerService : Service() {
             }
             registrationListener = listener
             mgr.registerService(serviceInfo, NsdManager.PROTOCOL_DNS_SD, listener)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
     private fun unregisterMdnsService() {
         try {
             registrationListener?.let { nsdManager?.unregisterService(it) }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
         registrationListener = null
         ServerRuntimeHub.updateStatus { it.copy(mdnsPublished = false) }
@@ -218,6 +253,7 @@ class ShareServerService : Service() {
 
     private fun stopServerAndSelf() {
         unregisterMdnsService()
+        releaseWifiLock()
         httpServer?.stop()
         httpServer = null
         ServerRuntimeHub.attachServer(null)
@@ -230,6 +266,7 @@ class ShareServerService : Service() {
 
     override fun onDestroy() {
         unregisterMdnsService()
+        releaseWifiLock()
         httpServer?.stop()
         httpServer = null
         ServerRuntimeHub.attachServer(null)
