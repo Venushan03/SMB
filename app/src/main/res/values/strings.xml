@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">VenuShare</string>
+    <string name="nav_share_server">Share Hub</string>
+    <string name="nav_smb_client">Network</string>
+    <string name="nav_security">Vault</string>
+    <string name="developer_credit">Developed by Venushan</string>
+    <string name="server_channel_name">VenuShare File Server</string>
+    <string name="server_channel_desc">Persistent notification while local encrypted folder sharing is active</string>
+    <string name="action_stop_server">Stop Server</string>
+</resources>

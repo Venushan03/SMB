@@ -1,0 +1,6 @@
+{
+  "name": "VenuShare",
+  "description": "End-to-end encrypted local folder sharing server, SMB network share client, and responsive drag-and-drop web hub by Venushan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
